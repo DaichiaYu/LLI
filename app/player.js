@@ -5,6 +5,7 @@ let s={videoId:'0yCJMt9Mx9c',range:{start:9,end:88},cues:[],rounds:[blank()],rou
 try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&x.cues&&x.rounds&&x.rounds[x.round])s=x}catch{}
 let player,ready=false,active=-1,selected=-1,segment=null,loop=false,follow=true,filter=false,showHints=true,lastSeek=0,seekTarget=null;
 const R=()=>s.rounds[s.round], status=t=>$('status').textContent=t;
+function importStatus(t){const el=$('importStatus');if(el)el.textContent=t;status(t)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(s))}catch{status('儲存失敗，請匯出備份。')}}
 function fmt(t){t=Math.max(0,Math.floor(t||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
 function sec(x){return x.replace(',','.').split(':').reduce((a,b)=>a*60+Number(b),0)}
@@ -53,8 +54,21 @@ function move(d){const a=indices();if(!a.length)return;const from=a.indexOf(sele
 function resetLesson(id,cues){s={videoId:id,range:{start:0,end:null},cues,rounds:[blank()],round:0,hints:{}};selected=-1;active=-1;segment=null;filter=false;pressed('filter',false);$('recall').value='';$('start').value=0;$('end').value='';save();paint()}
 function canReplace(){return !s.cues.length||confirm('將取代目前教材及所有輪次紀錄。請先備份。繼續？')}
 $('videoLoad').onclick=()=>{const id=idFrom($('url').value);if(!id){status('無效 YouTube 網址。');return}if(id===s.videoId){status('目前已選此影片。');return}if(!canReplace())return;resetLesson(id,[]);$('raw').value='';if(ready)player.cueVideoById(id);status('已切換影片，請匯入對應字幕。')};
-$('file').onchange=async e=>{const f=e.target.files[0];if(f)$('raw').value=await f.text()};
-$('import').onclick=()=>{const id=idFrom($('url').value);if(!id){status('請先輸入有效 YouTube 網址。');return}const cues=parse($('raw').value);if(!cues.length){status('找不到時間戳記字幕，原紀錄未變更。');return}if(!canReplace())return;const old=s.videoId,range={...s.range};resetLesson(id,cues);if(id===old)s.range=range;else if(ready)player.cueVideoById(id);$('start').value=s.range.start;$('end').value=s.range.end??'';save();paint();$('setup').open=false;status('已匯入 '+cues.length+' 段字幕。')};
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  if(f.size>10*1024*1024)throw new Error('字幕檔超過 10 MB');
+  const bytes=new Uint8Array(await f.arrayBuffer());
+  const encoding=bytes[0]===255&&bytes[1]===254?'utf-16le':bytes[0]===254&&bytes[1]===255?'utf-16be':'utf-8';
+  const raw=new TextDecoder(encoding).decode(bytes);
+  const cues=parse(raw);
+  if(!cues.length)throw new Error('找不到有效的時間戳記，請確認為 SRT、VTT 或純文字逐字稿');
+  $('raw').value=raw;
+  importStatus('已讀取 '+f.name+'（'+cues.length+' 段）。請按「匯入字幕」。');
+ }catch(err){importStatus('讀取失敗：'+(err.message||'請重新選擇字幕檔'))}
+ finally{e.target.value=''}
+};
+$('import').onclick=()=>{const id=idFrom($('url').value);if(!id){importStatus('請先輸入有效 YouTube 網址。');return}const cues=parse($('raw').value);if(!cues.length){importStatus('找不到時間戳記字幕，原紀錄未變更。');return}if(!canReplace())return;const old=s.videoId,range={...s.range};resetLesson(id,cues);if(id===old)s.range=range;else if(ready)player.cueVideoById(id);$('start').value=s.range.start;$('end').value=s.range.end??'';save();paint();$('setup').open=false;importStatus('已匯入 '+cues.length+' 段字幕。')};
 $('range').onclick=()=>{const a=Number($('start').value),b=$('end').value===''?null:Number($('end').value);if(!Number.isFinite(a)||a<0||(b!==null&&(!Number.isFinite(b)||b<=a))){status('學習範圍無效。');return}s.range={start:a,end:b};segment=null;selected=-1;save();paint();if(ready){player.pauseVideo();seek(a)}status('已套用範圍。')};
 $('play').onclick=()=>{if(!ready){status('影片尚未就緒。');return}if(player.getPlayerState()===1){player.pauseVideo();return}segment=null;if(time()<s.range.start||s.range.end!==null&&time()>=s.range.end-.1)seek(s.range.start);player.playVideo();status('連續播放')};
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('replay').onclick=()=>{const i=selected>=0?selected:active>=0?active:indices()[0];if(i!==undefined)playCue(i)};
