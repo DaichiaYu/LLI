@@ -5,7 +5,7 @@ let s=empty();
 try{const v=JSON.parse(localStorage.getItem(KEY));const old=JSON.parse(localStorage.getItem("lli.session.v1"));if(v?.schema==="lli.session.v2")s=v;else if(old?.cues&&old.rounds?.length)s=migrate(old)}catch(e){}
 let player,ready=false,selected=0,stopAt=null,loop=false,follow=false,reveal=false,hints=false,lastActive=-1,locked=false;
 const A=()=>s.attempts[s.current], notice=t=>$("notice").textContent=t;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){notice("本機儲存失敗，請下載備份。")}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(s));if($("localState"))$("localState").textContent="本機：已保存 "+new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"});}catch(e){if($("localState"))$("localState").textContent="本機：保存失敗";notice("本機儲存失敗，請下載備份。")}}
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(txt,cb,cls){const b=el("button",txt,cls);b.type="button";b.onclick=cb;return b}
 function fmt(t){return Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0")}
@@ -44,18 +44,64 @@ function download(){const blob=new Blob([JSON.stringify(s,null,2)],{type:"applic
 $("export").onclick=download;$("copy").onclick=guard(async()=>{await navigator.clipboard.writeText(JSON.stringify(s,null,2));notice("已複製學習紀錄")});
 function apply(x,req){validResponse(x,req);if(s.lessonId!==req.lessonId)throw Error("目前不是這個教材");if(s.requests.some(r=>r.id===req.id&&r.applied))throw Error("已同步此結果");if(req.purpose==="segment"&&!x.segments)throw Error("分段任務缺少 segments");if(x.segments){s.units=validateSegments(x.segments,s);selected=0;lastActive=-1}if(x.hints!==undefined)s.inlineHints=x.hints;s.quizzes=[...s.quizzes,...(x.quizzes||[]).map(q=>({...q,id:req.id+"-"+q.id}))];if(x.diagnosis)s.diagnoses.push({requestId:req.id,text:x.diagnosis});const r=s.requests.find(r=>r.id===req.id);if(r)r.applied=true;else s.requests.push({id:req.id,applied:true});paint();notice("已同步 AI 診斷、提示及測驗。")}
 $("jsonFile").onchange=guard(async()=>{const f=$("jsonFile").files[0];if(!f)return;const x=JSON.parse(await f.text());$("jsonFile").value="";if(x.schema==="lli.session.v1"||x.schema==="lli.session.v2"){if(s.cues.length&&!confirm("匯入將切換目前教材，確認已備份？"))return;replaceSession(x.schema==="lli.session.v1"?migrate(x):x)}else if(x.schema==="lli.segments.v1"){const updated=validateSegments(x,s);pause();s.units=updated;selected=0;lastActive=-1;paint();notice("已套用語意分段；原字幕與單字標記保持不變。")}else if(x.schema==="lli.hints.v1"&&x.videoId===s.videoId){s.legacyHints=x.hints;paint()}else if(x.schema==="lli.response.v2"){const req=s.requests.find(r=>r.id===x.requestId);if(!req)throw Error("找不到相應任務");apply(x,{...req,session:s})}else throw Error("不支援的格式或影片不符")});
-function config(){const c=G.config();if(!c)throw Error("請先連線私人倉庫");return c}
+function config(){const c=G.config();if(!c||!ghReady)throw Error("請先連線並完成初始化");return c}
 function pathOk(p){if(!/^requests\/r-[a-zA-Z0-9-]+\/request\.json$/.test(p))throw Error("任務路徑格式無效");return p}
 function setPrompt(p){const c=config();$("requestPath").value=p;$("prompt").value="請讀取 "+c.repo+"（分支 "+c.branch+"）的 "+p+"，依 guides/lli-ai.md 執行，將結果寫入同目錄 response.json。不要覆寫 request.json。"}
-$("connect").onclick=guard(async()=>{const c=await G.connect($("repo").value,$("branch").value,$("token").value);$("token").value="";localStorage.setItem("lli.repo",JSON.stringify(c));notice("私人倉庫已連線："+c.repo)});
-$("disconnect").onclick=()=>{G.disconnect();$("token").value="";notice("已中斷連線")};
-function submitRequest(purpose){return guard(async()=>{const c=config();if(!s.cues.length)throw Error("請先匯入教材");if(purpose==="segment"&&hasUnitEvidence(s))throw Error("已有段落學習證據，不能直接重分段。請保留舊紀錄並開新教材。");if(!confirm("將目前教材字幕與學習紀錄上傳到已連線的私人倉庫。確認你有權保存並交給 AI 使用？"))return;const id="r-"+crypto.randomUUID(),path="requests/"+id+"/request.json";const guide=await fetch("../guides/lli-ai.md?v=2.3");if(!guide.ok)throw Error("無法載入 AI 規範");const text=await guide.text();const prior=await G.getFile("guides/lli-ai.md",{optional:true});if(!prior||prior.text!==text)await G.writeFile("guides/lli-ai.md",text,prior?.sha||null,"LLI: sync AI guide");const session=JSON.parse(JSON.stringify(s));const req={schema:"lli.request.v2",purpose,id,lessonId:s.lessonId,videoId:s.videoId,attemptId:A().id,createdAt:new Date().toISOString(),session};await G.writeFile(path,JSON.stringify(req,null,2),null,"LLI: save learning evidence");s.requests.push({id,lessonId:s.lessonId,videoId:s.videoId,attemptId:A().id,path,applied:false});save();setPrompt(path);notice("已保存任務。複製短指令交給 AI。")})}
+let ghReady=false,ghBusy=false,ghSteps=new Map();
+function ghStatus(state,title,message){$("ghFeedback").dataset.state=state;$("ghState").textContent=title;$("ghMessage").textContent=message;$("ghBadge").textContent=title;$("ghJump").textContent="GitHub："+title;$("ghJump").dataset.state=state}
+function ghStep(key,message){ghSteps.set(key,message);$("ghSteps").replaceChildren(...Array.from(ghSteps.values()).map(t=>el("li",t)))}
+function ghControls(){for(const id of ["repo","branch","token","connect","disconnect","send","segmentSend","sync","loadRequest","copyPrompt"]){const e=$(id);if(e)e.disabled=ghBusy||(["send","segmentSend","sync","loadRequest","copyPrompt"].includes(id)&&!ghReady)}}
+function ghLink(c,path){return "https://github.com/"+c.repo+"/blob/"+encodeURIComponent(c.branch)+"/"+path.split("/").map(encodeURIComponent).join("/")}
+function ghLast(c){try{return JSON.parse(localStorage.getItem("lli.remote.last:"+c.repo+":"+c.branch))}catch{return null}}
+function ghShowLast(c){const last=ghLast(c);$("ghRepoLink").hidden=false;$("ghRepoLink").href="https://github.com/"+c.repo;$("ghFileLink").hidden=!last;if(last){$("ghFileLink").href=ghLink(c,last.path);$("ghUpload").textContent="上次已驗證的 GitHub 快照："+last.path+" · "+new Date(last.at).toLocaleString("zh-TW")+(last.lessonId===s.lessonId?"（目前教材）":"（其他教材）")+"。之後的編輯只在本機，需再次提交。";if(last.lessonId===s.lessonId&&!$("requestPath").value)setPrompt(last.path)}else $("ghUpload").textContent="連線已確認；此瀏覽器尚無已驗證的學習快照。"}
+function ghReset(message="尚未連線，請輸入 Token。"){ghReady=false;G.disconnect();ghSteps.clear();$("ghSteps").replaceChildren();$("ghRepoLink").hidden=true;$("ghFileLink").hidden=true;$("ghUpload").textContent="尚未確認本次遠端學習紀錄。";$("requestPath").value="";$("prompt").value="";ghStatus("idle","未連線",message);ghControls()}
+async function guideText(){const res=await fetch("../guides/lli-ai.md?v=2.4",{cache:"no-store"});if(!res.ok)throw Error("無法載入 AI 規範");return res.text()}
+async function ensureFile(path,content){const old=await G.getFile(path,{optional:true});if(old){ghStep(path,"已存在，保留："+path);return}await G.writeFile(path,content,null,"LLI: initialize "+path);const saved=await G.getFile(path);if(saved.text!==content)throw Error("初始化檔案讀回驗證失敗："+path);ghStep(path,"已建立並讀回："+path)}
+$("ghJump").onclick=()=>{$("handoff").open=true;$("handoff").scrollIntoView({block:"start"})};
+$("connect").onclick=guard(async()=>{
+  ghReady=false;ghBusy=true;ghSteps.clear();$("ghSteps").replaceChildren();$("ghFileLink").hidden=true;$("ghRepoLink").hidden=true;$("requestPath").value="";$("prompt").value="";ghControls();ghStatus("busy","驗證中","正在檢查私人倉庫、分支及實際讀寫權限。");$("ghUpload").textContent="尚未上傳任何學習內容。";
+  try{
+    const c=await G.connect($("repo").value,$("branch").value,$("token").value,ghStep);
+    const guide=await guideText();
+    await ensureFile("README.md","# LLI 私人學習資料倉庫\n\n供 Listening Lab 保存學習紀錄與 AI 交接。請保持私人。\n\n- guides/lli-ai.md：AI 執行規範\n- requests/：各次學習任務及 AI 結果\n- .lli/：初始化與連線驗證資料（不含 Token）\n");
+    await ensureFile("guides/lli-ai.md",guide);
+    await ensureFile("requests/README.md","# LLI 學習任務\n\n每個 r-... 目錄包含不可覆寫的 request.json，AI 產生 response.json。請勿提交 Token。\n");
+    await ensureFile(".lli/repository.json",JSON.stringify({schema:"lli.repository.v1",purpose:"private-learning",requestRoot:"requests",guide:"guides/lli-ai.md"},null,2)+"\n");
+    const path=".lli/connection.json",prior=await G.getFile(path,{optional:true});const probe=JSON.stringify({schema:"lli.connection.v1",verifiedAt:new Date().toISOString(),nonce:crypto.randomUUID()},null,2)+"\n";
+    await G.writeFile(path,probe,prior?.sha||null,"LLI: verify repository write access");const check=await G.getFile(path);if(check.text!==probe)throw Error("寫入後讀回驗證不一致");
+    ghStep("verify","實際寫入與讀回驗證成功（不含教材或 Token）");
+    ghReady=true;$("token").value="";try{localStorage.setItem("lli.repo",JSON.stringify(c))}catch{}ghStatus("ready","已連線","初始化完成，讀取與寫入均已驗證："+c.repo+" / "+c.branch);ghShowLast(c);
+  }catch(e){G.disconnect();ghStatus("error","連線失敗",e.message||String(e));$("ghUpload").textContent="初始化可能只完成部分檔案；可重新連線補齊。未確認學習紀錄上傳。"}
+  finally{ghBusy=false;ghControls()}
+});
+$("disconnect").onclick=()=>{if(ghBusy||locked)return;$("token").value="";ghReset("已中斷連線；本機紀錄仍保留。")};
+for(const id of ["repo","branch","token"])$(id).addEventListener("input",()=>{if(ghReady&&!ghBusy)ghReset("設定已更改，請重新連線。")});
+G.onUnauthorized=()=>{ghReady=false;G.disconnect();ghStatus("error","授權失效","請重新輸入 Token 並連線。");ghControls()};
+function submitRequest(purpose){return guard(async()=>{
+  $("handoff").open=true;$("handoff").scrollIntoView({block:"start"});
+  try{
+    const c=config();if(!s.cues.length)throw Error("請先匯入教材");
+    if(purpose==="segment"&&hasUnitEvidence(s))throw Error("已有段落學習證據，不能直接重分段。請保留舊紀錄並開新教材。");
+    if(!confirm("將目前教材字幕與學習紀錄上傳到已連線的私人倉庫。確認你有權保存並交給 AI 使用？"))return;
+    ghBusy=true;ghControls();$("ghUpload").textContent="正在上傳學習快照，尚未完成驗證…";$("ghFileLink").hidden=true;
+    const id="r-"+crypto.randomUUID(),path="requests/"+id+"/request.json",session=JSON.parse(JSON.stringify(s));
+    const req={schema:"lli.request.v2",purpose,id,lessonId:session.lessonId,videoId:session.videoId,attemptId:session.attempts[session.current].id,createdAt:new Date().toISOString(),session};
+    const guide=await guideText(),prior=await G.getFile("guides/lli-ai.md",{optional:true});
+    if(!prior||prior.text!==guide)await G.writeFile("guides/lli-ai.md",guide,prior?.sha||null,"LLI: sync AI guide");
+    const body=JSON.stringify(req,null,2);const written=await G.writeFile(path,body,null,"LLI: save learning evidence");
+    const read=await G.getFile(path);if(read.text!==body||written.sha!==read.sha)throw Error("遠端檔案讀回驗證不一致。請查看倉庫："+path);
+    const last={path,lessonId:req.lessonId,at:new Date().toISOString(),commit:written.commit};
+    try{localStorage.setItem("lli.remote.last:"+c.repo+":"+c.branch,JSON.stringify(last))}catch{}
+    if(s.lessonId===req.lessonId){s.requests.push({id,lessonId:req.lessonId,videoId:req.videoId,attemptId:req.attemptId,path,applied:false});save()}
+    setPrompt(path);$("ghFileLink").href=ghLink(c,path);$("ghFileLink").hidden=false;$("ghUpload").textContent="GitHub 已上傳並讀回驗證成功："+path+"。可複製短指令交給 AI。";notice("GitHub 已驗證存檔。");
+  }catch(e){$("ghUpload").textContent="未確認 GitHub 上傳成功："+(e.message||String(e))+"。本機紀錄仍保留，請檢查狀態再重試。"}finally{ghBusy=false;ghControls()}
+})}
 $("send").onclick=submitRequest("diagnose");$("segmentSend").onclick=submitRequest("segment");
 async function getRequest(){const path=pathOk($("requestPath").value.trim());const f=await G.getFile(path);const req=JSON.parse(f.text);if(req.schema!=="lli.request.v2"||path!=="requests/"+req.id+"/request.json"||req.session?.lessonId!==req.lessonId||req.session?.videoId!==req.videoId)throw Error("任務格式無效");return {path,req}}
 $("loadRequest").onclick=guard(async()=>{const {path,req}=await getRequest();if(s.cues.length&&!confirm("載入遠端快照將切換目前紀錄，確認已備份？"))return;const x=req.session;x.requests=x.requests||[];if(!x.requests.some(r=>r.id===req.id))x.requests.push({id:req.id,lessonId:req.lessonId,videoId:req.videoId,attemptId:req.attemptId,path,applied:false});replaceSession(x);setPrompt(path);notice("已載入遠端快照")});
-$("sync").onclick=guard(async()=>{const {path,req}=await getRequest();const f=await G.getFile(path.replace(/request\.json$/,"response.json"),{optional:true});if(!f)throw Error("AI 尚未寫入結果");apply(JSON.parse(f.text),req)});
+$("sync").onclick=guard(async()=>{const {path,req}=await getRequest();const f=await G.getFile(path.replace(/request\.json$/,"response.json"),{optional:true});if(!f){$("ghUpload").textContent="已找到 request.json，但 AI 尚未寫入 response.json。";return}apply(JSON.parse(f.text),req);$("ghUpload").textContent="已讀取並套用 AI 結果："+path.replace(/request\\.json$/,"response.json")});
 $("copyPrompt").onclick=guard(async()=>{if(!$("prompt").value)throw Error("請先提交或載入任務");await navigator.clipboard.writeText($("prompt").value);notice("已複製短指令")});
-try{const c=JSON.parse(localStorage.getItem("lli.repo"));if(c){$("repo").value=c.repo;$("branch").value=c.branch}}catch(e){}
+try{const c=JSON.parse(localStorage.getItem("lli.repo"));if(c){$("repo").value=c.repo;$("branch").value=c.branch;ghStatus("idle","待重新連線","已記住倉庫設定，但 Token 不會跨頁保存。請重新輸入 Token。")}}catch(e){}ghControls();
 paint();$("setup").open=!s.cues.length;
 $("segmentCopy").onclick=guard(async()=>{if(!s.cues.length)throw Error("請先匯入教材");if(hasUnitEvidence(s))throw Error("已有段落學習證據，請另開新教材再分段。");const task={schema:"lli.segments.v1",lessonId:s.lessonId,videoId:s.videoId,range:s.range,breaks:[]};const source=s.cues.filter(c=>c.end>s.range.start&&(s.range.end===null||c.start<s.range.end));const prompt="請依英文語意分句，不翻譯、不改原字、不跳過原始 token。輸出下列 JSON 格式，breaks 為每段最後一字的 cueId:零起算 tokenIndex，需按順序完整涵蓋選定字幕。\n"+JSON.stringify(task)+"\n"+JSON.stringify(source);await navigator.clipboard.writeText(prompt);notice("已複製分段指令與選定字幕。請 AI 回傳 JSON 後匯入。")});
 
