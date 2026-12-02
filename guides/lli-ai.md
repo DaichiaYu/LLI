@@ -1,0 +1,33 @@
+# LLI AI handoff v2
+
+Read the exact immutable request.json at the path provided by the learner. Its schema is lli.request.v2. The session contains original timed cues, semantic units, attempts, prior hints, quiz definitions, and previous diagnoses. Analyze only the selected range, using the attemptId as the current evidence and earlier attempts for comparison. Never infer that an unmarked word is known, a correct guessed answer is mastery, or an omitted detail from free recall was not understood.
+
+## Evidence
+- Preserve cue IDs and whitespace-delimited token indices (zero-based). Semantic units group consecutive original cues and use their original timestamps. A unit may be an automatic approximate grouping.
+- Each attempt has mode read/listen/combined/quiz, meanings keyed by unit ID, optional notes with source token spans, marks with kind, recall, replays, missed, hintViews, answers. Distinguish source access and shown hints from independent performance. Transcript reveal is recorded in hintViews. Empty responses are missing evidence, not errors. Legacy attempts have unknown exact assistance conditions.
+- Mark kinds: unspecified, unknown, uncertain, orthography (sound helps identify text), audio (text understood but sound not recognized), structure. Treat these as learner reports, not confirmed diagnoses. An answer can coexist with unknown words. Quiz confidence and strategy are optional independent evidence.
+- Separate observed evidence, hypotheses and uncertainty. Prioritize the learner's needs rather than full translation. Use short targeted explanations, natural contextual examples and minimal contrasts. Avoid forcing all words into a vocabulary list.
+- If clarification is needed, include a focused text question in quizzes. Do not infer a precise CEFR level from this material.
+
+## Output
+Write one new response.json alongside request.json, never overwrite request.json or unrelated files. The browser validates schema, requestId, lessonId, videoId, cue ranges and quiz IDs. If response.json already exists, report that instead of silently replacing it.
+
+Example (illustrative IDs, replace with actual values):
+```json
+{
+  "schema":"lli.response.v2",
+  "requestId":"r-example",
+  "lessonId":"l-example",
+  "videoId":"example0000",
+  "diagnosis":"Evidence-based findings and next steps in Traditional Chinese.",
+  "hints":[{"cueId":"c0","from":2,"to":2,"gloss":"方法","detail":"Optional word structure, pronunciation or sentence relationship."}],
+  "quizzes":[
+    {"id":"q1","type":"choice","prompt":"Choose the intended meaning.","options":["First possibility","Second possibility"]},
+    {"id":"q2","type":"text","prompt":"What do you understand? Partial answers are welcome."},
+    {"id":"q3","type":"span","prompt":"Select the words answering the question.","passage":"Tom learns English by watching videos."}
+  ]
+}
+```
+Hints: each span is inclusive, from/to within one actual cue. No overlapping spans in a cue; gloss is a short Chinese annotation (max 80 characters, ideally under 12); detail optional. For cross-cue phrases, use the closest appropriate span and detail to explain the continuation. Do not translate all cues. The response replaces the visible inline hint set, so include previously useful hints if appropriate. Quizzes append; use unique simple IDs within this response. choice answers are zero-based string option indices, span answers are arrays of zero-based whitespace token indices, text answers are strings. Quiz marks use target quiz:<stored question ID>:prompt/option:<index>/passage. Stored IDs are prefixed with the request ID. Do not include the answers in the visible prompts; evaluate them in a subsequent request. All three question types are supported; audio or spelling-specific advanced tests are not yet implemented.
+
+Use minimal new questions to distinguish plausible gaps, with familiar vocabulary where feasible, and report any guessing/word-knowledge confounds. Never treat confidence as accuracy. The repository is private and selected by the learner; no credentials belong in JSON or instructions.
