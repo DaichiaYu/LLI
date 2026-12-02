@@ -12,3 +12,8 @@ GitHub Pages 設為 Deploy from a branch → main → / (root)。開啟網站，
 不下載影片、不自動擷取第三方字幕、不使用 AI API。個人學習紀錄保留於瀏覽器，請自行備份；不提交至本公開倉庫。
 
 目前為 v0.1 原型，真實裝置播放與時間定位待驗收。
+
+## v0.2 預覽版
+[開啟 v0.2](https://daichiayu.github.io/LLI/v2/) · [AI 交接規範](guides/lli-ai.md)
+
+整段理解優先，個別單字或片語紀錄選填；閱讀、聆聽、影音＋文字與測驗分開保存。原始字幕與自動語意分段分離。可讀取 v1 本機紀錄，保留舊版不覆寫。以 AT 的 GitHub Contents client 為基礎，使用自行初始化的私人倉庫交接 request/response；不需 AI API。v0.2 為預覽，實機及遠端往返待驗收。
