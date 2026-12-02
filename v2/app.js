@@ -56,3 +56,9 @@ $("sync").onclick=guard(async()=>{const {path,req}=await getRequest();const f=aw
 $("copyPrompt").onclick=guard(async()=>{if(!$("prompt").value)throw Error("請先提交或載入任務");await navigator.clipboard.writeText($("prompt").value);notice("已複製短指令")});
 try{const c=JSON.parse(localStorage.getItem("lli.repo"));if(c){$("repo").value=c.repo;$("branch").value=c.branch}}catch(e){}
 paint();$("setup").open=!s.cues.length;
+
+// A compact sticky marking bar stays available in every learning mode.
+function updateMarkBar(){const b=$("markbar");if(!b)return;b.dataset.kind=$("kind").value;document.documentElement.style.setProperty("--markbar-height",Math.ceil(b.getBoundingClientRect().height)+"px");const panel=$("playerPanel");document.documentElement.style.setProperty("--player-height",Math.ceil(panel.getBoundingClientRect().height)+"px")}
+$("kind").addEventListener("change",updateMarkBar);
+if(typeof ResizeObserver==="function"){const observer=new ResizeObserver(updateMarkBar);observer.observe($("markbar"));observer.observe($("playerPanel"))}
+window.addEventListener("resize",updateMarkBar);updateMarkBar();
