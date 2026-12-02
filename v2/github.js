@@ -33,7 +33,7 @@
     let body=null;try{body=raw?JSON.parse(raw):null}catch(e){body={message:raw.slice(0,150)}}
     if(!res.ok){
       const err=new Error((body?.message||"GitHub API error")+"（HTTP "+res.status+"）");
-      err.status=res.status;
+      err.status=res.status;err.apiMessage=body?.message||"";
       if(res.status===401){
         err.message="Token 已失效或不正確（401）";
         try{root.LLIGitHub.onUnauthorized?.()}catch(e){}
@@ -57,14 +57,32 @@
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     return decoder.decode(bytes);
   }
-  async function connect(repo,branch,token) {
+  async function connect(repo,branch,token,onProgress=()=>{}) {
+    credentials=null;
     const name=safeRepo(repo),ref=safeBranch(branch);
     if(!token||!String(token).trim())throw new Error("請輸入 GitHub Token");
     credentials={repo:name,branch:ref,token:String(token).trim()};
     try {
+      onProgress("repository","正在驗證私人倉庫與 Token");
       const meta=await request(api+"/repos/"+name);
       if(meta.private!==true)throw new Error("學習資料必須使用私人倉庫");
-      await request(api+"/repos/"+name+"/branches/"+encodeURIComponent(ref));
+      onProgress("repository","已確認私人倉庫可讀");
+      const endpoint=api+"/repos/"+name+"/branches/"+encodeURIComponent(ref);
+      try{await request(endpoint)}catch(e){
+        if(e.status!==404&&e.status!==409)throw e;
+        let branches;
+        try{branches=await request(api+"/repos/"+name+"/branches?per_page=1")}catch(b){if(b.status===409&&/empty/i.test(b.apiMessage))branches=[];else throw b}
+        if(!Array.isArray(branches)||branches.length)throw new Error("指定分支不存在或無法讀取："+ref+"。請確認分支名稱。");
+        if(ref!==meta.default_branch)throw new Error("空倉庫須先使用預設分支："+meta.default_branch);
+        onProgress("branch","空倉庫：正在建立第一個 README 與預設分支");
+        const payload={message:"LLI: initialize private learning repository",content:encode("# LLI learning repository\n\nPrivate learning records for Listening Lab. See guides/lli-ai.md and requests/README.md.\n")};
+        try{await request(api+"/repos/"+name+"/contents/README.md",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})}catch(initError){
+          // A concurrent initializer may have just created the branch. Never overwrite its files.
+          try{await request(endpoint)}catch{throw new Error("無法初始化空倉庫："+initError.message+"。請確認 Contents 讀寫權限，或先在 GitHub 建立 README。")}
+        }
+        await request(endpoint);
+      }
+      onProgress("branch","分支已確認："+ref);
       return config();
     }catch(e){credentials=null;throw e;}
   }
