@@ -17,3 +17,13 @@ GitHub Pages 設為 Deploy from a branch → main → / (root)。開啟網站，
 [開啟 v0.2](https://daichiayu.github.io/LLI/v2/) · [AI 交接規範](guides/lli-ai.md)
 
 整段理解優先，個別單字或片語紀錄選填；閱讀、聆聽、影音＋文字與測驗分開保存。原始字幕與自動語意分段分離。可讀取 v1 本機紀錄，保留舊版不覆寫。以 AT 的 GitHub Contents client 為基礎，使用自行初始化的私人倉庫交接 request/response；不需 AI API。v0.2 為預覽，實機及遠端往返待驗收。
+
+## v0.3 重構設計（未實作）
+
+- [整體架構與學習流程](design/v0.3/architecture.md)
+- [v0.2.5 功能盤點](design/v0.3/audit.md)
+- [v3 資料契約](schemas/v3.md)
+- [v3 AI 交接草案](guides/lli-ai-v3.md)
+- [v3 驗收計畫](tests/v3-acceptance.md)
+
+設計階段，不影響既有 v0.2.5 預覽版及資料。先驗證工作流與介面原型，再實作。
