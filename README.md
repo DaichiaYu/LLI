@@ -27,3 +27,9 @@ GitHub Pages 設為 Deploy from a branch → main → / (root)。開啟網站，
 - [v3 驗收計畫](tests/v3-acceptance.md)
 
 設計階段，不影響既有 v0.2.5 預覽版及資料。先驗證工作流與介面原型，再實作。
+
+## v0.3 互動原型
+
+[開啟獨立原型](https://daichiayu.github.io/LLI/v3-prototype/) · [小卡圖書館設計](design/v0.3/cards.md)
+
+合成教材、腳本式回饋、可操作的課程流程、檢討與小卡匯出。獨立本機資料，不連接真實 AI、GitHub 或播放器；不修改 v0.2 學習資料。此版本供操作驗收，不是正式 v3。
